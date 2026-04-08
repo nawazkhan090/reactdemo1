@@ -128,7 +128,7 @@ body{background:var(--b1);color:var(--text);font-family:'Inter',sans-serif;overf
 .cg:hover{border-color:rgba(var(--accentRGB),.5);box-shadow:0 24px 65px rgba(0,0,0,.65),0 0 48px rgba(var(--accentRGB),.12),inset 0 1px 0 rgba(255,255,255,.05);transform:translateY(-9px)}
 .cg::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--accentL),var(--goldL),var(--accentL),transparent);transform:scaleX(0);transition:transform .55s ease;z-index:2}
 .cg:hover::before{transform:scaleX(1)}
-.cg::after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 0%,rgba(var(--accentRGB),.06),transparent 70%);opacity:0;transition:opacity .4s}
+.cg::after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 0%,rgba(var(--accentRGB),.06),transparent 70%);opacity:0;transition:opacity .4s;pointer-events:none;z-index:0}
 .cg:hover::after{opacity:1}
 .cg img{transition:transform .8s cubic-bezier(.16,1,.3,1)}
 .cg:hover img{transform:scale(1.1)}
@@ -401,14 +401,19 @@ function RV({ children, delay=0, style={} }) {
   const ref = useRef(null);
   useEffect(() => {
     if (!ref.current) return;
-    const obs = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) { e.target.style.opacity=1; e.target.style.transform="translateY(0)"; }
-    },{ threshold:.08 });
-    obs.observe(ref.current);
+    const el = ref.current;
+    const show = () => { el.style.opacity="1"; el.style.transform="translateY(0)"; el.style.pointerEvents="auto"; };
+    const obs = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { show(); obs.disconnect(); }
+    }, { threshold: 0.05, rootMargin: "0px 0px -20px 0px" });
+    obs.observe(el);
+    // Fallback: if already in viewport on mount, show immediately
+    const rect = el.getBoundingClientRect();
+    if (rect.top < window.innerHeight) { setTimeout(show, delay * 1000); obs.disconnect(); }
     return () => obs.disconnect();
-  },[]);
+  }, []);
   return (
-    <div ref={ref} style={{ opacity:0,transform:"translateY(44px)",transition:`opacity .9s ease ${delay}s,transform .9s cubic-bezier(.16,1,.3,1) ${delay}s`,...style }}>
+    <div ref={ref} style={{ opacity:0, transform:"translateY(44px)", pointerEvents:"none", transition:`opacity .8s ease ${delay}s, transform .8s cubic-bezier(.16,1,.3,1) ${delay}s`, ...style }}>
       {children}
     </div>
   );
@@ -432,13 +437,13 @@ function Toast({ msg, visible }) {
   if (!visible) return null;
   return (
     <div style={{
-      position:"fixed",top:20,left:"50%",transform:"translateX(-50%)",
+      position:"fixed",top:24,left:"50%",transform:"translateX(-50%)",
       background:"linear-gradient(135deg,var(--accent),var(--accentL))",
-      color:"#fff",padding:"12px 28px",zIndex:1000,
+      color:"#fff",padding:"13px 32px",zIndex:1100,
+      whiteSpace:"nowrap",
       fontFamily:"'Inter',sans-serif",fontSize:".68rem",letterSpacing:".18em",textTransform:"uppercase",
       boxShadow:"0 16px 48px rgba(0,0,0,.5)",
-      animation:"toastIn .4s ease both",
-      clipPath:"polygon(0 0,calc(100% - 10px) 0,100% 100%,10px 100%)"
+      animation:"toastIn .4s ease both"
     }}>
       ✓ {msg}
     </div>
@@ -502,7 +507,7 @@ function CartPanel({ cart, setCart, onClose, onCheckout }) {
               <span style={{ fontFamily:"'Inter',sans-serif",fontSize:".7rem",letterSpacing:".18em",textTransform:"uppercase",color:"var(--textDim)" }}>Total</span>
               <span className="shim-gold" style={{ fontFamily:"'DM Serif Display',serif",fontSize:"1.6rem",fontWeight:700 }}>₹{total.toLocaleString()}</span>
             </div>
-            <button className="btn-p" onClick={onCheckout} style={{ width:"100%",padding:"16px",fontSize:".66rem",clipPath:"polygon(0 0,calc(100% - 14px) 0,100% 100%,14px 100%)" }}>
+            <button className="btn-p" onClick={onCheckout} style={{ width:"100%",padding:"16px",fontSize:".66rem" }}>
               Proceed to Checkout
             </button>
           </div>
@@ -738,7 +743,7 @@ function Navbar({ page, go, theme, setTheme, cart, setCartOpen }) {
         <button onClick={() => setCartOpen(true)} style={{ position:"relative",background:"rgba(var(--accentRGB),.1)",border:"1px solid rgba(var(--accentRGB),.3)",color:"var(--accentL)",padding:"8px 16px",cursor:"pointer",fontFamily:"'Inter',sans-serif",fontSize:".58rem",letterSpacing:".18em",textTransform:"uppercase",display:"flex",alignItems:"center",gap:8,transition:"all .3s" }}>
           🛒 Cart
           {cartCount > 0 && (
-            <span style={{ position:"absolute",top:-8,right:-8,background:"linear-gradient(135deg,var(--accent),var(--accentL))",color:"#fff",borderRadius:"50%",width:20,height:20,display:"flex",alignItems:"center",justifyContent:"center",fontSize:".6rem",fontWeight:700,animation:"cartBounce .4s ease" }}>{cartCount}</span>
+            <span key={cartCount} style={{ position:"absolute",top:-8,right:-8,background:"linear-gradient(135deg,var(--accent),var(--accentL))",color:"#fff",borderRadius:"50%",width:22,height:22,display:"flex",alignItems:"center",justifyContent:"center",fontSize:".6rem",fontWeight:700,animation:"cartBounce .5s cubic-bezier(.16,1,.3,1)" }}>{cartCount}</span>
           )}
         </button>
 
@@ -761,21 +766,11 @@ function Navbar({ page, go, theme, setTheme, cart, setCartOpen }) {
 // ── DISH CARD ─────────────────────────────────────────────
 function DishCard({ d, i, onAdd, featured=false }) {
   const [added, setAdded] = useState(false);
-  const [particles, setParticles] = useState([]);
-  const handleAdd = (e) => {
+  const handleAdd = () => {
+    if (!onAdd) return;
     onAdd(d);
     setAdded(true);
-    // spawn sparkle particles
-    const rect = e.currentTarget.getBoundingClientRect();
-    const pts = Array.from({length:7},(_,k)=>({
-      id:Date.now()+k,
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-      angle: (k/7)*360,
-    }));
-    setParticles(pts);
-    setTimeout(()=>setParticles([]),800);
-    setTimeout(() => setAdded(false), 1400);
+    setTimeout(() => setAdded(false), 1600);
   };
 
   return (
@@ -796,13 +791,13 @@ function DishCard({ d, i, onAdd, featured=false }) {
             <button
               onClick={handleAdd}
               style={{
-                position:"relative",overflow:"visible",
-                background:added?"linear-gradient(135deg,#22a845,#3dd66f)":"linear-gradient(135deg,var(--accent),var(--accentL))",
-                border:"none",color:"#fff",padding:"9px 20px",cursor:"pointer",
-                fontFamily:"'Inter',sans-serif",fontSize:".54rem",letterSpacing:".16em",textTransform:"uppercase",fontWeight:600,
-                transition:"all .35s cubic-bezier(.16,1,.3,1)",
-                clipPath:"polygon(0 0,calc(100% - 8px) 0,100% 100%,8px 100%)",
-                transform:added?"scale(1.04)":"scale(1)"
+                background:added?"linear-gradient(135deg,#16a34a,#22c55e)":"linear-gradient(135deg,var(--accent),var(--accentL))",
+                border:"none",color:"#fff",padding:"10px 22px",cursor:"pointer",
+                fontFamily:"'Inter',sans-serif",fontSize:".54rem",letterSpacing:".14em",textTransform:"uppercase",fontWeight:600,
+                transition:"all .3s ease",
+                borderRadius:2,
+                transform:added?"scale(1.05)":"scale(1)",
+                boxShadow:added?"0 4px 20px rgba(34,197,94,.4)":"0 4px 16px rgba(var(--accentRGB),.3)"
               }}>
               {added ? "✓ Added!" : "+ Add to Cart"}
             </button>
@@ -1222,7 +1217,7 @@ function Contact({ theme }) {
                 <label style={{ fontFamily:"'Inter',sans-serif",fontSize:".52rem",letterSpacing:".28em",textTransform:"uppercase",color:focus==="msg"?"var(--accentL)":"var(--textDim)",display:"block",marginBottom:8,transition:"color .3s" }}>Special Requests</label>
                 <textarea rows={4} placeholder="Dietary requirements, occasion, seating preferences..." className="inp" style={{ resize:"none" }} value={form.msg} onChange={e=>setForm({...form,msg:e.target.value})} onFocus={()=>setFocus("msg")} onBlur={()=>setFocus(null)} />
               </div>
-              <button type="submit" className="btn-p" style={{ width:"100%",padding:"18px",fontSize:".66rem",clipPath:"polygon(0 0,calc(100% - 16px) 0,100% 100%,16px 100%)" }}>Confirm Reservation</button>
+              <button type="submit" className="btn-p" style={{ width:"100%",padding:"18px",fontSize:".66rem" }}>Confirm Reservation</button>
             </form>
           </div>
         </RV>
@@ -1341,8 +1336,8 @@ export default function App() {
 
   const pageProps = {
     go, theme,
-    ...(page === "Home" && { onAdd: addToCart }),
-    ...(page === "Menu" && { onAdd: addToCart, initialFilter: menuFilter }),
+    onAdd: addToCart,
+    ...(page === "Menu" && { initialFilter: menuFilter }),
   };
 
   return (
